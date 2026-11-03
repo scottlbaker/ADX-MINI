@@ -37,6 +37,8 @@ class I2C {
     void write(uint8_t, uint8_t, uint8_t*, uint8_t);
     void writezeros(uint8_t, uint8_t, uint8_t);
     uint8_t read(uint8_t, uint8_t);
+    void    testAddress(uint8_t);
+    uint8_t testStatus();
 
   private:
     uint8_t start();

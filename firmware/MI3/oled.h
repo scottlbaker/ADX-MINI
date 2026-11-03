@@ -42,6 +42,8 @@ public:
   void print16(uint16_t);
   void print32(uint32_t);
   void print_freq(uint64_t);
+  void testAddress();
+  uint8_t testStatus();
 
   // variables
   uint8_t oledX;

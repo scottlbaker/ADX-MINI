@@ -24,7 +24,7 @@ void EE::end() {
 }
 
 // write 8-bit value from eeprom
-void EE::put(uint8_t addr, uint8_t data) {
+void EE::put(uint16_t addr, uint8_t data) {
   while (EECR & 0x03);
   EEAR = addr;
   EEDR = data;
@@ -33,7 +33,7 @@ void EE::put(uint8_t addr, uint8_t data) {
 }
 
 // read 8-bit value from eeprom
-uint8_t EE::get(uint8_t addr) {
+uint8_t EE::get(uint16_t addr) {
   while (EECR & 0x03);
   EEAR = addr;
   EECR |= (1 << EERE);
@@ -41,7 +41,7 @@ uint8_t EE::get(uint8_t addr) {
 }
 
 // write 32-bit value from eeprom
-void EE::put32(uint8_t addr, uint32_t data) {
+void EE::put32(uint16_t addr, uint32_t data) {
   uint8_t x = 0;
   for (uint8_t i=0; i<4; i++) {
     x = (data & 0x000000ff);
@@ -51,7 +51,7 @@ void EE::put32(uint8_t addr, uint32_t data) {
 }
 
 // read 32-bit value from eeprom
-uint32_t EE::get32(uint8_t addr) {
+uint32_t EE::get32(uint16_t addr) {
   uint32_t x = 0;
   addr +=3;
   for (uint8_t i=0; i<4; i++) {
@@ -59,26 +59,5 @@ uint32_t EE::get32(uint8_t addr) {
     if (i<3) x = x<<8;
   }
   return x;
-}
-
-// write callsign to eeprom
-void EE::putstr(uint8_t addr, char* s) {
-  char ch = ' ';
-  uint8_t i = 0;
-  while (ch) {
-    ch = s[i++];
-    put(addr++, ch);
-  }
-  put(addr, 0);
-}
-
-// read callsign from eeprom
-void EE::getstr(uint8_t addr, char* s) {
-  char ch = ' ';
-  uint8_t i = 0;
-  while (ch) {
-    ch = get(addr++);
-    s[i++] = ch;
-  }
 }
 

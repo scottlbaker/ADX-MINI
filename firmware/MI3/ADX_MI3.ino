@@ -54,8 +54,8 @@
 //
 // ============================================================================
 
-#define VERSION   "ADX-MI3"             // firmware version
-#define DATE      "Oct 29 2024"         // firmware date
+#define VERSION   "MI3 1.0d"              // firmware version
+#define DATE      "9:57 PM Oct 25 2026"   // firmware date
 
 // Arduino Pins
 #define RXD       0      // PD0   UART RX            (pin 30)
@@ -116,18 +116,19 @@ void show_queue();
 void show_band(char* str);
 void wait_ms(uint16_t dly);
 void wait_us(uint16_t dly);
-void blinkLED();
-void error_blink();
+void led_blink(uint8_t x);
 void FSK_tone();
 void check_VOX();
 void readbuf();
 inline void CAT_VFO();
 inline void CAT_cmd();
 void save_eeprom();
+void check_oled();
+void check_VFO();
 void init_VFO();
-void init_freq();
 void init_timer0();
 void init_timer1();
+void init_leds();
 void init_pins();
 void init_i2c();
 void init_uart();
@@ -148,6 +149,7 @@ void check_CAT();
 void reset_xtimer();
 void refresh();
 void do_reset(uint8_t soft);
+void set_calibrate();
 void run_calibrate();
 
 // eeprom addresses
@@ -192,17 +194,13 @@ const char* band_label[] = {
 
 // mode labels
 const char* mode_label[] = {
-"??? ","FT8 ","FT4 ","JS8 ","WSPR","JT65"};
+"FSK ","FT8 ","FT4 ","JS8 ","WSPR","JT65","JTTY"};
 
 // calibration data
 #define CAL_DATA_INIT  64000ULL
 uint32_t cal_data = CAL_DATA_INIT;
 
-#define MAX_MODE 5
-#define MIN_MODE 1
-#define MAX_BAND 11
-#define MIN_BAND 1
-
+#define JTT_MODE 6
 #define J65_MODE 5
 #define WSP_MODE 4
 #define JS8_MODE 3
@@ -253,6 +251,9 @@ volatile uint16_t d2;
 // for display blank/timeout
 uint8_t  display = ON;
 uint32_t xtimer;
+
+// for CAT freq update
+uint8_t cat_refresh = NO;
 
 // band module ID fault detected
 uint8_t band_fault;
@@ -402,15 +403,13 @@ uint32_t fs2int(char *str) {
   return(acc);
 }
 
+#define VER_MSG "  " VERSION" \r\n  " DATE "\r\n\n"
+
 // print the firmware version
 void show_version(uint8_t x) {
   if ((x == SERIAL) || (x == BOTH)) {
     // print to serial port
-    Serial.print("  ");
-    Serial.print(VERSION);
-    Serial.print("\r\n  ");
-    Serial.print(DATE);
-    Serial.print("\r\n\n");
+    Serial.print(F(VER_MSG));
   }
   if ((x == LOCAL) || (x == BOTH)) {
     // print to OLED
@@ -438,11 +437,12 @@ void show_version(uint8_t x) {
   II => print info\r\n\
   FR => factory reset\r\n\
   SR => soft reset\r\n\
+  CS => set cal step size\r\n\
   CM => calibration mode\r\n\n"
 
 // print help message
 void show_help() {
-  Serial.print(HELP_MSG);
+  Serial.print(F(HELP_MSG));
 }
 
 // print calibration data
@@ -508,18 +508,12 @@ void wait_us(uint16_t x) {
 }
 
 // blink the LED
-void blinkLED() {
-  digitalWrite(TXLED,ON);
-  wait_ms(LED_BLINK);
-  digitalWrite(TXLED,OFF);
-}
-
-// blink the LED
-void error_blink() {
-  for (uint8_t i=0; i<2; i++) {
+void led_blink(uint8_t x) {
+  for (uint8_t i=0; i<x; i++) {
     digitalWrite(TXLED,ON);
     wait_ms(LED_BLINK);
     digitalWrite(TXLED,OFF);
+    if (x==1) break;
     wait_ms(LED_BLINK);
   }
 }
@@ -586,8 +580,10 @@ inline void CAT_VFO() {
 // check for CAT control
 void check_CAT() {
   if (Serial.available()) CAT_cmd();
+  else if (cat_refresh) refresh();
 }
 
+// CAT commands
 void CAT_cmd() {
   char cmd[3] = "zz";
   char param[20] = "";
@@ -642,6 +638,7 @@ void CAT_cmd() {
       // set band and mode
       freq2band(base_freq);
       getsemi(); // get semicolon
+      cat_refresh = YES;
     } else {
       // get frequency
       Serial.print("FA");
@@ -741,11 +738,18 @@ void CAT_cmd() {
   // factory reset
   else if (cmpstr(cmd, "FR")) {
     do_reset(FACTORY);
+    refresh();
   }
 
   // soft reset
   else if (cmpstr(cmd, "SR")) {
     do_reset(SOFT);
+    refresh();
+  }
+
+  // setup calibrate
+  else if (cmpstr(cmd, "CS")) {
+    set_calibrate();
   }
 
   // calibrate mode
@@ -762,6 +766,50 @@ void save_eeprom() {
   eeprom.put32(FREQ_ADDR, base_freq);
 }
 
+// check if oled responds
+void check_oled() {
+  // send oled address
+  oled.testAddress();
+  uint8_t err = TRUE;
+  #define MAXI 100
+  for (uint8_t i=0; i<MAXI; i++) {
+    wait_ms(1);
+    if (!oled.testStatus()) {
+      i=MAXI;
+      err = FALSE;
+    }
+  }
+  if (err) {
+    Serial.println("  ERROR: OLED NOT FOUND\r\n");
+    while (TRUE) {
+      wait_ms(ONE_SECOND);
+      led_blink(2);
+    }
+  }
+}
+
+// check if Si5351 responds
+void check_VFO() {
+  // send si5351 address
+  si5351.testAddress();
+  uint8_t err = TRUE;
+  #define MAXI 100
+  for (uint8_t i=0; i<MAXI; i++) {
+    wait_ms(1);
+    if (!si5351.testStatus()) {
+      i=MAXI;
+      err = FALSE;
+    }
+  }
+  if (err) {
+    Serial.println("  ERROR: SI5351 NOT FOUND\r\n");
+    while (TRUE) {
+      wait_ms(ONE_SECOND);
+      led_blink(2);
+    }
+  }
+}
+
 // initialize the Si5351 VFO clocks
 void init_VFO() {
   si5351.init();
@@ -772,12 +820,6 @@ void init_VFO() {
   si5351.drive_strength(SI5351_CLK0, SI5351_DRIVE_8MA);
   si5351.drive_strength(SI5351_CLK1, SI5351_DRIVE_2MA);
   si5351.drive_strength(SI5351_CLK2, SI5351_DRIVE_2MA);
-}
-
-// initialize the Si5351 frequency
-void init_freq() {
-  si5351.set_correction(cal_data, SI5351_PLL_INPUT_XO);
-  si5351.set_freq(base_freq*100, SI5351_CLK1);
 }
 
 // initialize timer 0
@@ -795,6 +837,11 @@ void init_timer1() {
   ACSR  |= (1<<ACIC);  // analog comparator input capture
   TIFR1  = (1<<ICF1);  // clear interrupt flag
   TIMSK1 = (1<<ICIE1); // enable timer1 capture event interrupt
+}
+
+// check LEDs
+void init_leds() {
+  led_blink(2);
 }
 
 // initialize pins
@@ -815,6 +862,8 @@ void init_pins() {
 // initialize the I2C bus
 void init_i2c() {
   i2c.begin();
+  check_VFO();
+  check_oled();
 }
 
 // initialize the serial port
@@ -1043,6 +1092,12 @@ uint8_t freq2band(uint32_t freq) {
   // lookup the mode
   switch (freq) {
     // 160M band
+    /*
+    case 1838000:
+      freq_OK++;
+      mode = JTT_MODE;
+      break;
+    */
     case 1840000:
       freq_OK++;
       mode = FT8_MODE;
@@ -1060,6 +1115,12 @@ uint8_t freq2band(uint32_t freq) {
       mode = J65_MODE;
       break;
     // 80M band
+    /*
+    case  3575000:
+      freq_OK++;
+      mode = JTT_MODE;
+      break;
+    */
     case 3573000:
       freq_OK++;
       mode = FT8_MODE;
@@ -1081,6 +1142,10 @@ uint8_t freq2band(uint32_t freq) {
       mode = J65_MODE;
       break;
     // 40M band
+    case  7090000:
+      freq_OK++;
+      mode = JTT_MODE;
+      break;
     case 7074000:
       freq_OK++;
       mode = FT8_MODE;
@@ -1102,6 +1167,12 @@ uint8_t freq2band(uint32_t freq) {
       mode = J65_MODE;
       break;
     // 30M band
+    /*
+    case 10140000:
+      freq_OK++;
+      mode = JTT_MODE;
+      break;
+    */
     case 10136000:
       freq_OK++;
       mode = FT8_MODE;
@@ -1123,6 +1194,10 @@ uint8_t freq2band(uint32_t freq) {
       mode = J65_MODE;
       break;
     // 20M band
+    case 14090000:
+      freq_OK++;
+      mode = JTT_MODE;
+      break;
     case 14074000:
       freq_OK++;
       mode = FT8_MODE;
@@ -1144,6 +1219,12 @@ uint8_t freq2band(uint32_t freq) {
       mode = J65_MODE;
       break;
     // 17M band
+    /*
+    case 18100000:
+      freq_OK++;
+      mode = JTT_MODE;
+      break;
+    */
     case 18100000:
       freq_OK++;
       mode = FT8_MODE;
@@ -1167,6 +1248,10 @@ uint8_t freq2band(uint32_t freq) {
       mode = J65_MODE;
       break;
     // 15M band
+    case 21090000:
+      freq_OK++;
+      mode = JTT_MODE;
+      break;
     case 21074000:
       freq_OK++;
       mode = FT8_MODE;
@@ -1188,6 +1273,10 @@ uint8_t freq2band(uint32_t freq) {
       mode = J65_MODE;
       break;
     // 12M band
+    case 24920000:
+      freq_OK++;
+      mode = JTT_MODE;
+      break;
     case 24915000:
       freq_OK++;
       mode = FT8_MODE;
@@ -1209,6 +1298,10 @@ uint8_t freq2band(uint32_t freq) {
       mode = J65_MODE;
       break;
     // 10M band
+    case 28090000:
+      freq_OK++;
+      mode = JTT_MODE;
+      break;
     case 28074000:
       freq_OK++;
       mode = FT8_MODE;
@@ -1230,6 +1323,10 @@ uint8_t freq2band(uint32_t freq) {
       mode = J65_MODE;
       break;
     // 6M band
+    case 50160000:
+      freq_OK++;
+      mode = JTT_MODE;
+      break;
     case 50313000:
       freq_OK++;
       mode = FT8_MODE;
@@ -1258,9 +1355,10 @@ uint8_t freq2band(uint32_t freq) {
 
 // update the VFO frequency
 void update_freq(uint32_t freq) {
+  cat_refresh = NO;
   if (!freq2band(freq)) {
     // requested frequency is not OK
-    error_blink();
+    led_blink(3);
   }
   si5351.set_freq(freq*100, SI5351_CLK1);
   base_freq = freq;
@@ -1344,24 +1442,68 @@ void do_reset(uint8_t soft) {
   if (soft) {
     // soft reset
     oled.putstr("SOFT RESET");
-    init_uart();
-    Serial.print("  Soft Reset\r\n");
+    Serial.print("\r\n  Soft Reset\r\n");
     Serial.print("  Reading EEPROM\r\n");
-    cal_data = eeprom.get32(DATA_ADDR);
-    update_freq(eeprom.get32(FREQ_ADDR));
+    cal_data  = eeprom.get32(DATA_ADDR);
+    base_freq = eeprom.get32(FREQ_ADDR);
   } else {
     // factory reset
     oled.putstr("FACTORY RESET");
-    init_uart();
-    Serial.print("  Factory Reset\r\n");
-    cal_data = CAL_DATA_INIT;
-    update_freq(INIT_FREQ);
+    Serial.print("\r\n  Factory Reset\r\n");
+    cal_data  = CAL_DATA_INIT;
+    base_freq = INIT_FREQ;
     save_eeprom();
   }
-  show_cal();
+  si5351.set_correction(cal_data, SI5351_PLL_INPUT_XO);
+  si5351.set_freq(base_freq*100, SI5351_CLK1);
   set_tx_status(RX);
-  wait_ms(TWO_SECONDS);
-  refresh();
+  wait_ms(ONE_SECOND);
+}
+
+uint16_t cal_step = 10;
+
+#define SET_MSG  "\r\n\
+  Set cal step size\r\n\
+  press + or - to change\r\n\
+  press . to exit\r\n\n"
+
+// setup calibrate
+void set_calibrate() {
+  char ch;
+  uint8_t done = NO;
+  // print to serial port
+  Serial.print(F(SET_MSG));
+  ch = getc();
+  while (!done) {
+    switch (ch) {
+      case '+':      // increment
+      case '-':      // decrement
+        switch (cal_step) {
+          case 10:
+            cal_step = 100;
+            break;
+          case 100:
+            cal_step = 1000;
+            break;
+          case 1000:
+          default:
+            cal_step = 10;
+            break;
+        }
+        Serial.print("Cal Step = ");
+        Serial.println(cal_step);
+        break;
+      case '.':      // exit loop
+        done = TRUE;
+        break;
+      default:
+        break;
+    }
+    ch = 0;
+    ch = gcal(ch);
+  }
+  // print to serial port
+  Serial.print("\r\n\  Exiting Cal Step Size\r\n");
 }
 
 #define CAL_FREQ  100000000ULL
@@ -1384,7 +1526,7 @@ void run_calibrate() {
   uint8_t save = YES;
   reset_xtimer();
   // print to serial port
-  Serial.print(CAL_MSG);
+  Serial.print(F(CAL_MSG));
   // print to OLED
   oled.clrScreen();
   oled.putstr("CALIBRATION MODE");
@@ -1420,8 +1562,8 @@ void run_calibrate() {
         break;
     }
     if (up||dn) {
-      if (up) cal_data = cal_data - 10;
-      if (dn) cal_data = cal_data + 10;
+      if (up) cal_data = cal_data - cal_step;
+      if (dn) cal_data = cal_data + cal_step;
       si5351.set_correction(cal_data, SI5351_PLL_INPUT_XO);
       wait_us(100);
       si5351.set_freq(CAL_FREQ, SI5351_CLK2);
@@ -1450,14 +1592,15 @@ int main() {
   // setup
   init();
   init_pins();
+  init_uart();
   init_timer0();
   init_timer1();
+  init_leds();
   init_adc();
   init_i2c();
   init_VFO();
   init_oled();
   init_check();
-  init_freq();
   refresh();
   loopCount=0;
   // main loop
@@ -1468,7 +1611,7 @@ int main() {
     if (FSKtx) check_VOX();     // check for VOX timeout
     if (loopCount > TWO_SECONDS) {
       // LED heartbeat
-      if (tx_status != TX) blinkLED();
+      if (tx_status != TX) led_blink(1);
       loopCount=0;
     }
   }

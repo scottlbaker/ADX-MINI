@@ -16,12 +16,10 @@ class EE {
     EE();
     void begin();
     void end();
-    void     put(uint8_t addr, uint8_t data);
-    uint8_t  get(uint8_t addr);
-    void     put32(uint8_t addr, uint32_t data);
-    uint32_t get32(uint8_t addr);
-    void     putstr(uint8_t addr, char* s);
-    void     getstr(uint8_t addr, char* s);
+    void     put(uint16_t addr, uint8_t data);
+    uint8_t  get(uint16_t addr);
+    void     put32(uint16_t addr, uint32_t data);
+    uint32_t get32(uint16_t addr);
 };
 
 #endif

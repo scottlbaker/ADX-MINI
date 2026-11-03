@@ -5,7 +5,6 @@
 //
 // ============================================================================
 
-#include <stdint.h>
 #include <Arduino.h>
 #include "i2c.h"
 #include "oled.h"
@@ -214,3 +213,12 @@ void OLED::print_freq(uint64_t val) {
   }
   putstr(tmp);
 }
+
+void OLED::testAddress() {
+  i2c.testAddress(OLED_ADDR);
+}
+
+uint8_t OLED::testStatus() {
+  return (i2c.testStatus());
+}
+

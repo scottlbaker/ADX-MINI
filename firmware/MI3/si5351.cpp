@@ -25,7 +25,6 @@
 //
 // ============================================================================
 
-#include <stdint.h>
 #include <Arduino.h>
 #include "I2C.h"
 #include "si5351.h"
@@ -34,7 +33,7 @@ extern I2C i2c;
 
 // Public functions
 
-void Si5351::init(void) {
+void Si5351::init() {
   uint8_t i;
   // 25 MHz XO ref osc
   xtal_freq[SI5351_PLL_INPUT_XO] = SI5351_XTAL_FREQ;
@@ -264,6 +263,22 @@ uint8_t Si5351::read_reg(uint8_t addr) {
   return reg_val;
 }
 
+void Si5351::powerDown() {
+  // disable all clocks
+  write_reg(SI5351_OUTPUT_ENABLE_CTRL, 0xff);
+  for (uint8_t addr=16; addr<24; addr++) {
+    write_reg(addr, 0x80);
+  }
+}
+
+void Si5351::testAddress() {
+  i2c.testAddress(SI5351_I2C_ADDR);
+}
+
+uint8_t Si5351::testStatus() {
+  return (i2c.testStatus());
+}
+
 // private functions
 
 uint64_t Si5351::pll_calc(uint8_t pll, uint64_t freq, struct Si5351RegSet *reg, int32_t corr, uint8_t vcxo) {
@@ -449,14 +464,5 @@ uint8_t Si5351::select_r_div(uint64_t *freq) {
     *freq *= 2ULL;
   }
   return r_div;
-}
-
-// power down
-void Si5351::powerDown(void) {
-  // disable all clocks
-  write_reg(SI5351_OUTPUT_ENABLE_CTRL, 0xff);
-  for (uint8_t addr=16; addr<24; addr++) {
-    write_reg(addr, 0x80);
-  }
 }
 

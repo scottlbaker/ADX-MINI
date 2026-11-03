@@ -62,6 +62,20 @@ uint8_t I2C::read(uint8_t address, uint8_t registerAddress) {
   return(TWDR);
 }
 
+void I2C::testAddress(uint8_t address) {
+  start();
+  TWDR = SLA_W(address);
+  TWCR = (1<<TWINT) | (1<<TWEN);
+}
+
+uint8_t I2C::testStatus() {
+  if ((TWCR & (1<<TWINT)) &&
+    ((TWI_STATUS == MT_SLA_ACK) || (TWI_STATUS == MR_SLA_ACK))) {
+    return(0);
+  }
+  else return(1);
+}
+
 // Private Methods
 
 uint8_t I2C::start() {

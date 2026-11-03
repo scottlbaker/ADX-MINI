@@ -232,7 +232,7 @@ class Si5351 {
 
 public:
   // functions
-  void init(void);
+  void init();
   void set_freq(uint64_t, uint8_t);
   void set_pll(uint64_t, uint8_t);
   void set_ms(uint8_t, struct Si5351RegSet, uint8_t, uint8_t, uint8_t);
@@ -246,7 +246,9 @@ public:
   void write_bulk(uint8_t, uint8_t, uint8_t *);
   void write_reg(uint8_t, uint8_t);
   uint8_t read_reg(uint8_t);
-  void powerDown(void);
+  void powerDown();
+  void testAddress();
+  uint8_t testStatus();
   // variables
   uint8_t  pll_assignment[3];
   uint64_t plla_freq;
